@@ -26,6 +26,10 @@ export type WriterVerdict =
 
 const EMOJI_RE = /\p{Extended_Pictographic}/gu;
 
+/** Aplicada sobre o texto sem acentos. */
+const ESTIMATIVA =
+  /\b(algumas?|poucas?|varias?|umas?|alguns|poucos|varios|uns|um|duas|dois|tres) (dias uteis|semanas?|mes|meses)\b|\b(leva|levam|demora|demoram|pronto em)\b[^.!?]{0,30}\b(dias?|semanas?|mes|meses)\b|\balguns dias\b/g;
+
 /**
  * Revisor determinístico da comunicação. Nada que a IA escreve chega ao cliente sem passar aqui:
  * todos os pontos essenciais presentes, nada de números/valores/links inventados, bloco fixo não copiado.
@@ -103,6 +107,12 @@ export function validateWriterOutput(
   const norm = (s: string) => strip(s).replace(/\s+/g, ' ').trim();
   if (c.recentBot.some((m) => norm(m) === norm(written)))
     return { ok: false, motivo: 'repetida' };
+
+  // Estimativa de tempo ("algumas semanas", "leva uns dias") só se o próprio texto do fluxo disser.
+  const fonte = strip(`${c.reference} ${c.block}`);
+  for (const m of strip(written).matchAll(ESTIMATIVA))
+    if (!fonte.includes(m[0]))
+      return { ok: false, motivo: 'promessa_comercial' };
 
   // O bot nunca fala de preço, desconto, garantia ou prazo de entrega — quem informa é o atendente
   // Numa conversa ela pode citar o assunto que o cliente perguntou, desde que seja para passar ao projetista.

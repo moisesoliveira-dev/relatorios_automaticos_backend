@@ -138,6 +138,10 @@ export function describeNode(node: FlowNode | null, rotulos: string[]): string {
   }
 }
 
+/** Só cumprimento ou agradecimento: não é insistência sem avançar. */
+const SO_CORTESIA =
+  /^\W*((oi+|ol[aá]|opa|bom dia|boa tarde|boa noite|tudo (bem|bom|certo)|obrigad[oa]|obg|valeu|vlw)\W*)+$/i;
+
 @Injectable()
 export class InterpreterAgent {
   constructor(private readonly openai: OpenAiService) {}
@@ -240,7 +244,11 @@ export class InterpreterAgent {
           return { kind: 'duvida' };
         return {
           kind: 'flow',
-          input: { kind: 'reapresentar', motivo: 'conversa' },
+          input: {
+            kind: 'reapresentar',
+            motivo: 'conversa',
+            ...(SO_CORTESIA.test(ctx.message) ? { cortesia: true } : {}),
+          },
         };
       case 'esclarecer':
         return {

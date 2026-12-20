@@ -512,7 +512,8 @@ export function stepFlow(
   // Desvio: acolhe, responde o que der e traz o cliente de volta à etapa. Só depois de insistir muito
   // (sem avançar) é que passa a um atendente, para ninguém ficar preso numa conversa circular.
   if (input.kind === 'duvida_sem_resposta' || input.kind === 'reapresentar') {
-    const desvios = (state.desvios ?? 0) + 1;
+    const cortesia = input.kind === 'reapresentar' && !!input.cortesia;
+    const desvios = (state.desvios ?? 0) + (cortesia ? 0 : 1);
     if (desvios >= (opts.maxDesvios ?? MAX_DESVIOS)) {
       acc.effects.push({
         type: 'handoff',
@@ -634,13 +635,20 @@ export function stepFlow(
       if (!indices) break;
       const validos = [...new Set(indices)].filter((i) => i >= 1 && i <= total);
       if (!validos.length) break;
-      const escolhidos = [
-        ...new Set([...(state.escolhidos ?? []), ...validos]),
-      ];
+      const anteriores =
+        input.kind === 'itens' && input.substituir
+          ? []
+          : (state.escolhidos ?? []);
+      const escolhidos = [...new Set([...anteriores, ...validos])];
+      // A lista é escrita aqui, nunca pela IA: ela já cortou e trocou itens ao repeti-los.
+      const lista = escolhidos.map((i) => node.itens[i - 1].rotulo);
+      const ultimo = lista.pop();
       acc.replies.push({
-        texto: node.textoApos?.trim()
-          ? render(node.textoApos, state.vars)
-          : p.sistema.rodape_ok,
+        texto: `Anotei: ${lista.length ? `${lista.join(', ')} e ` : ''}${ultimo}.\n${
+          node.textoApos?.trim()
+            ? render(node.textoApos, state.vars)
+            : p.sistema.rodape_ok
+        }`,
         nodeId: node.id,
         aviso: 'itens',
       });
@@ -749,6 +757,46 @@ export function matchOption<T extends { rotulo: string; palavras?: string[] }>(
   );
 }
 
+const PEDE_VOLTAR =
+  /^(errei[,!. ]*)?((eu )?(quero|queria|pode|vamos) )?voltar( atr[aá]s| uma etapa| um passo)?[.!]*$/i;
+
+/** Itens cujo rótulo contém o trecho; só vale quando cada trecho aponta para um único item. */
+function itensCitados(
+  itens: Array<{ rotulo: string }>,
+  trechos: string,
+): number[] | null {
+  const partes = trechos
+    .split(/,| e /)
+    .map((t) => slug(t.replace(/^\s*(o|a|os|as) /i, '')))
+    .filter(Boolean);
+  const achados = partes.map((p) =>
+    itens.flatMap((item, i) =>
+      `_${slug(item.rotulo)}_`.includes(`_${p}_`) ? [i + 1] : [],
+    ),
+  );
+  if (!achados.length || achados.some((a) => a.length !== 1)) return null;
+  return achados.flat();
+}
+
+/** "todos", "tudo menos banheiro", "troca para dormitório": por código. null = fica para a IA. */
+function parseEscolha(
+  itens: Array<{ rotulo: string }>,
+  text: string,
+): number[] | null {
+  const troca =
+    /^(?:n[aã]o[,.]? )?(?:troca|muda) (?:para|pra|por) (.+?)[.!]*$/i.exec(text);
+  if (troca) return itensCitados(itens, troca[1]);
+  const m =
+    /^(?:quero )?(?:todos|todas|tudo)(?: os ambientes| eles)?(?:,? (?:menos|exceto|tirando) (.+?))?[.!]*$/i.exec(
+      text,
+    );
+  if (!m) return null;
+  const todos = itens.map((_, i) => i + 1);
+  if (!m[1]) return todos;
+  const fora = itensCitados(itens, m[1]);
+  return fora && todos.filter((i) => !fora.includes(i));
+}
+
 /**
  * Interpretação SEM IA do que o cliente escreveu, na etapa atual.
  * Devolve null quando é texto livre e precisa da IA (ou vira "inválido" se ela não estiver disponível).
@@ -764,7 +812,7 @@ export function parseText(
   if (hasFile && !text) return { kind: 'arquivo' };
   if (!text) return { kind: 'invalido' };
   if (text === '10') return { kind: 'recomecar' };
-  if (text === '0') return { kind: 'voltar' };
+  if (text === '0' || PEDE_VOLTAR.test(text)) return { kind: 'voltar' };
   if (!node) return { kind: 'invalido' };
   const pedeHumano =
     /\b(atendente|humano|pessoa de verdade|falar com algu[eé]m)\b/i.test(text);
@@ -785,6 +833,8 @@ export function parseText(
       return null;
     case 'multipla': {
       if (OK_RE.test(text)) return { kind: 'ok' };
+      const escolha = parseEscolha(node.itens, text);
+      if (escolha) return { kind: 'itens', indices: escolha, substituir: true };
       const list = parseNumberList(text);
       if (!list) return null;
       if (list.length === 1 && node.nenhum && list[0] === node.itens.length + 1)

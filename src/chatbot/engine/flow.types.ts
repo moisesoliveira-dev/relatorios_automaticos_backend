@@ -258,7 +258,7 @@ export type FlowInput =
   /** nomeCitado: o cliente disse o próprio nome na mesma mensagem. */
   | { kind: 'opcao'; index: number; nomeCitado?: string }
   | { kind: 'valor'; valor: string }
-  | { kind: 'itens'; indices: number[] }
+  | { kind: 'itens'; indices: number[]; substituir?: boolean }
   | { kind: 'arquivo' }
   | { kind: 'humano' }
   | { kind: 'duvida'; resposta: string }
@@ -268,7 +268,11 @@ export type FlowInput =
   | { kind: 'corrigir'; variavel: 'nome'; valor: string }
   | { kind: 'duvida_sem_resposta' }
   /** Cumprimento, comentário ou "não entendi": acolhe e reapresenta a etapa. */
-  | { kind: 'reapresentar'; motivo: 'conversa' | 'esclarecer' }
+  | {
+      kind: 'reapresentar';
+      motivo: 'conversa' | 'esclarecer';
+      cortesia?: boolean;
+    }
   /** falhaIa = a IA não respondeu (rede, teto, disjuntor), não que a resposta seja ruim. */
   | { kind: 'invalido'; falhaIa?: boolean };
 

@@ -22,7 +22,7 @@ export const MESSAGES = {
   planta_achou_ou_nao:
     '🔎 Selecione uma das duas opções para continuarmos com o atendimento. 🚀\n\n*1* - ✅ Achei e enviei a imagem da planta baixa.\n*2* - ❌ Não encontrei a minha planta baixa.\n\n0 - ↩️ Voltar uma etapa\n10 - 🔄 Recomeçar o atendimento',
   ambientes_categorias:
-    '📝 Para finalizarmos, você pode me informar qual ambiente deseja ver e projetar?\n\nMande cada número separadamente na mesma mensagem, exemplo: *2 1 3*\n\nAs opções são:\n\n*1* - 🍳 Cozinha\n*2* - 🛋️ Sala de Estar\n*3* - 🛏️ Dormitório\n*4* - 🚿 Banheiro\n*5* - 🍽️ Sala de Jantar\n*6* - 🍻 Canto Alemão\n*7* - 💻 Home Office\n*8* - 🏢 Ambiente Coorporativo\n*9* - ❌ Nenhum destes ambientes\n\n0 - ↩️ Voltar para etapa anterior.\n10 - 🔄 Recomeçar o atendimento.\n\n👉 *Envie o número da opção desejada.*',
+    '📝 Para finalizarmos, você pode me informar qual ambiente deseja ver e projetar?\n\nMande cada número separadamente na mesma mensagem, exemplo: *2 1 3*\n\nAs opções são:\n\n*1* - 🍳 Cozinha\n*2* - 🛋️ Sala de Estar\n*3* - 🛏️ Dormitório\n*4* - 🚿 Banheiro\n*5* - 🍽️ Sala de Jantar\n*6* - 🍻 Canto Alemão\n*7* - 💻 Home Office\n*8* - 🏢 Ambiente Corporativo\n*9* - ❌ Nenhum destes ambientes\n\n0 - ↩️ Voltar para etapa anterior.\n10 - 🔄 Recomeçar o atendimento.\n\n👉 *Envie o número da opção desejada.*',
   agendar_medicao_pergunta:
     'Podemos agendar uma visita para realizar as medições necessárias.\n\n📅 Deseja agendar um horário com nossa equipe?\n\n*1* -  Quero agendar 📝\n*2* - Não quero agendar ❌\n\n0 - ↩️ Voltar uma etapa\n10 - 🔄 Recomeçar o atendimento\n\n👉 *Envie o número da opção desejada.*',
   horario_agendado:
@@ -93,7 +93,7 @@ export const CATEGORIAS_AMBIENTE: Record<number, string> = {
   5: 'Sala de Jantar',
   6: 'Canto Alemão',
   7: 'Home Office',
-  8: 'Ambiente Coorporativo',
+  8: 'Ambiente Corporativo',
 };
 
 export const DEFAULT_CATEGORIAS: Record<number, string> = {

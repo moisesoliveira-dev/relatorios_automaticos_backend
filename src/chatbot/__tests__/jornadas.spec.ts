@@ -497,7 +497,7 @@ describe('jornada: texto livre com IA (modelo roteirizado)', () => {
       ),
     ).toEqual({
       kind: 'flow',
-      input: { kind: 'reapresentar', motivo: 'conversa' },
+      input: { kind: 'reapresentar', motivo: 'conversa', cortesia: true },
     });
   });
 
@@ -516,8 +516,9 @@ describe('jornada: texto livre com IA (modelo roteirizado)', () => {
 
   it('avançar de etapa zera os desvios', async () => {
     await w.say(67, 'oi');
-    await w.say(67, 'bom dia');
-    await w.say(67, 'obrigado');
+    await w.say(67, 'bom dia'); // cortesia não conta
+    await w.say(67, 'não entendi');
+    await w.say(67, 'não entendi');
     expect(w.conv(67).flow.desvios).toBe(2);
     await w.say(67, '1');
     expect(w.conv(67).flow.desvios).toBe(0);

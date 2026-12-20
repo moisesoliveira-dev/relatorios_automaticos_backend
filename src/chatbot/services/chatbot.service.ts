@@ -733,6 +733,12 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
       const manter = ai.kind === 'invalido';
       if (!manter) input = ai;
     }
+    // "troca para dormitório": vale a lista nova, não a soma.
+    if (
+      input.kind === 'itens' &&
+      /\b(troca|trocar|substitui|na verdade|em vez)\b/i.test(text)
+    )
+      input = { ...input, substituir: true };
     if (text) this.pushHistory(conv, { role: 'cliente', text: clip(text) });
     else if (hasFile)
       this.pushHistory(conv, { role: 'cliente', text: '[enviou um arquivo]' });

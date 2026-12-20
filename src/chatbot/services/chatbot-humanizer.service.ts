@@ -149,6 +149,8 @@ export class ChatbotHumanizerService {
     flowOverride?: FlowDoc,
   ): Promise<string[]> {
     const literal = replies.map((r) => r.texto);
+    // Confirmação dos itens sai inteira do código: a IA "continuava" repetindo a lista, e errada.
+    if (replies.some((r) => r.aviso === 'itens')) return literal;
     if (this.overLimit(ctx.contactId)) {
       this.counters.fallback_limite++;
       return literal;
@@ -164,9 +166,7 @@ export class ChatbotHumanizerService {
       const base: MessageSpec | undefined = reply.aviso
         ? {
             objetivo:
-              reply.aviso === 'arquivo'
-                ? 'Confirmar em poucas palavras que o arquivo chegou e dizer que, quando terminar de mandar, é só avisar.'
-                : 'Confirmar em poucas palavras os itens que o cliente citou e perguntar se é só isso.',
+              'Confirmar em poucas palavras que o arquivo chegou e dizer que, quando terminar de mandar, é só avisar.',
             pontos: [],
             maxChars: 200,
             modo: 'instrucao',
@@ -293,7 +293,7 @@ export class ChatbotHumanizerService {
     flowOverride?: FlowDoc,
   ): Promise<string[]> {
     const text = reply.texto;
-    if (!this.enabled) return [text];
+    if (!this.enabled || reply.aviso === 'itens') return [text];
     const flow = flowOverride ?? (flowId ? fluxoPorId(flowId) : undefined);
     const guidance: Guidance = guidanceOf(flow);
     const base = this.specFor(reply, !!flow?.reescrever);

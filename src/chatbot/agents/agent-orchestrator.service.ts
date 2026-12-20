@@ -107,7 +107,10 @@ export class AgentOrchestrator {
       // "fora" com baixa confiança em mensagem curta/ambígua também não é recusado (evita falso positivo).
       const respondeEtapa =
         interpretation?.kind === 'flow' &&
-        RESPONDE_ETAPA.has(interpretation.input.kind);
+        (RESPONDE_ETAPA.has(interpretation.input.kind) ||
+          // "como eu acho a planta?" é dúvida sobre a própria etapa
+          (interpretation.input.kind === 'reapresentar' &&
+            interpretation.input.motivo === 'esclarecer'));
       if (grave || (!respondeEtapa && scope.confianca !== 'baixa'))
         return this.done('fora_escopo', {
           kind: 'fora_escopo',
