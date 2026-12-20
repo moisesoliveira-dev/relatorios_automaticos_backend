@@ -16,7 +16,12 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { TabsGuard } from '../auth/guards/tabs.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Tabs } from '../auth/decorators/tabs.decorator';
-import { UserRole } from './entities/user.entity';
+import { User, UserRole } from './entities/user.entity';
+
+/** A entidade carrega hash da senha e códigos de convite: nada disso sai pela API. */
+export function semSegredos({ password, inviteToken, inviteCode, ...resto }: User) {
+    return resto;
+}
 
 @Controller('users')
 @UseGuards(JwtAuthGuard, RolesGuard, TabsGuard)
@@ -27,7 +32,7 @@ export class UsersController {
     @Roles(UserRole.MASTER, UserRole.ADMIN)
     @Tabs('usuarios')
     create(@Body() createUserDto: CreateUserDto) {
-        return this.usersService.create(createUserDto);
+        return this.usersService.create(createUserDto).then(semSegredos);
     }
 
     @Post('invite')
@@ -65,7 +70,7 @@ export class UsersController {
     @Roles(UserRole.MASTER, UserRole.ADMIN)
     @Tabs('usuarios')
     approveRegistration(@Param('id') id: string, @Body() body: ApproveRegistrationDto) {
-        return this.usersService.approveRegistration(id, body.tabs);
+        return this.usersService.approveRegistration(id, body.tabs).then(semSegredos);
     }
 
     @Delete('registrations/:id')
@@ -99,14 +104,14 @@ export class UsersController {
     @Get(':id')
     @Tabs('usuarios')
     findOne(@Param('id') id: string) {
-        return this.usersService.findOne(id);
+        return this.usersService.findOne(id).then(semSegredos);
     }
 
     @Patch(':id')
     @Roles(UserRole.MASTER, UserRole.ADMIN)
     @Tabs('usuarios')
     update(@Request() req: any, @Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
-        return this.usersService.update(id, updateUserDto, req.user);
+        return this.usersService.update(id, updateUserDto, req.user).then(semSegredos);
     }
 
     @Delete(':id')
@@ -118,7 +123,7 @@ export class UsersController {
 
     @Patch('profile/name')
     updateProfileName(@Request() req: any, @Body() body: UpdateProfileNameDto) {
-        return this.usersService.updateProfileName(req.user.sub, body.name);
+        return this.usersService.updateProfileName(req.user.sub, body.name).then(semSegredos);
     }
 
     @Patch('profile/password')

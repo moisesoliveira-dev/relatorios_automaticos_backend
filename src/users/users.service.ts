@@ -1,6 +1,6 @@
 import { Injectable, ConflictException, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, IsNull } from 'typeorm';
+import { Repository, IsNull, Not } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { User, UserRole, UserStatus } from './entities/user.entity';
@@ -153,8 +153,16 @@ export class UsersService {
         const role = deriveRoleFromTabs(normalizedTabs);
 
         const existingUser = await this.findByEmail(email);
-        if (existingUser) {
+        const conviteVencido =
+            existingUser?.status === UserStatus.PENDING &&
+            !!existingUser.inviteCode &&
+            !!existingUser.inviteExpiresAt &&
+            existingUser.inviteExpiresAt < new Date();
+        if (existingUser && !conviteVencido) {
             throw new ConflictException('Este email já está cadastrado');
+        }
+        if (existingUser) {
+            await this.usersRepository.remove(existingUser);
         }
 
         const inviteToken = crypto.randomBytes(32).toString('hex');
@@ -356,6 +364,8 @@ export class UsersService {
         if (user.role === UserRole.MASTER) {
             throw new ForbiddenException('Não é possível editar o usuário master por este fluxo');
         }
+        // O papel vem sempre das abas. Aceitá-lo do pedido permitiria se promover a master.
+        delete updateUserDto.role;
 
         if (updateUserDto.password) {
             if (actor?.role !== UserRole.MASTER) {
@@ -373,7 +383,6 @@ export class UsersService {
             user.tabs = normalized;
             user.role = deriveRoleFromTabs(normalized);
             delete (updateUserDto as any).tabs;
-            delete (updateUserDto as any).role;
         }
 
         Object.assign(user, updateUserDto);
@@ -401,7 +410,8 @@ export class UsersService {
 
     async getPendingInvites(): Promise<any[]> {
         const pendingUsers = await this.usersRepository.find({
-            where: { status: UserStatus.PENDING },
+            // Quem se cadastrou sozinho aparece só em "cadastros pendentes".
+            where: { status: UserStatus.PENDING, inviteCode: Not(IsNull()) },
             select: ['id', 'email', 'role', 'tabs', 'invitedBy', 'inviteExpiresAt', 'createdAt']
         });
 

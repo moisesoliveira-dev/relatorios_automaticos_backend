@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, UseGuards, Request } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Post, Patch, Delete, Body, Param, UseGuards, Request } from '@nestjs/common';
 import { SettingsService } from './settings.service';
 import { CreateSettingDto, UpdateSettingDto, BulkUpdateSettingsDto } from './dto/setting.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -7,6 +7,17 @@ import { TabsGuard } from '../auth/guards/tabs.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Tabs } from '../auth/decorators/tabs.decorator';
 import { UserRole } from '../users/entities/user.entity';
+
+/** O que a tela de IA administra (com validação própria) não é lido nem gravado por aqui. */
+export function ehDaIa(key: string, category?: string): boolean {
+    return /^(CHATBOT_|CRM_|OPENAI_)/.test(key) || !!category?.startsWith('chatbot');
+}
+
+function barrarDaIa(key: string, category?: string): void {
+    if (ehDaIa(key, category)) {
+        throw new BadRequestException('Esta configuração é alterada na tela de IA');
+    }
+}
 
 @Controller('settings')
 @UseGuards(JwtAuthGuard, RolesGuard, TabsGuard)
@@ -17,14 +28,16 @@ export class SettingsController {
     @Roles(UserRole.MASTER, UserRole.ADMIN)
     @Tabs('configuracoes')
     create(@Body() createSettingDto: CreateSettingDto) {
+        barrarDaIa(createSettingDto.key, createSettingDto.category);
         return this.settingsService.create(createSettingDto);
     }
 
     @Get()
     @Roles(UserRole.MASTER, UserRole.ADMIN)
     @Tabs('configuracoes')
-    findAll() {
-        return this.settingsService.getAllDecrypted();
+    async findAll() {
+        const todas = await this.settingsService.getAllDecrypted();
+        return todas.filter((s) => !ehDaIa(s.key, s.category));
     }
 
     @Get('tabs/navigation')
@@ -36,14 +49,16 @@ export class SettingsController {
     @Get('category/:category')
     @Roles(UserRole.MASTER, UserRole.ADMIN)
     @Tabs('configuracoes')
-    findByCategory(@Param('category') category: string) {
-        return this.settingsService.findByCategory(category);
+    async findByCategory(@Param('category') category: string) {
+        const itens = await this.settingsService.findByCategory(category);
+        return itens.filter((s) => !ehDaIa(s.key, s.category));
     }
 
     @Get(':key')
     @Roles(UserRole.MASTER, UserRole.ADMIN)
     @Tabs('configuracoes')
     async findOne(@Param('key') key: string) {
+        barrarDaIa(key);
         const value = await this.settingsService.findByKey(key);
         return { key, value };
     }
@@ -52,6 +67,7 @@ export class SettingsController {
     @Roles(UserRole.MASTER, UserRole.ADMIN)
     @Tabs('configuracoes')
     update(@Param('key') key: string, @Body() updateSettingDto: UpdateSettingDto) {
+        barrarDaIa(key);
         return this.settingsService.update(key, updateSettingDto);
     }
 
@@ -59,6 +75,7 @@ export class SettingsController {
     @Roles(UserRole.MASTER, UserRole.ADMIN)
     @Tabs('configuracoes')
     async bulkUpdate(@Body() bulkUpdateDto: BulkUpdateSettingsDto) {
+        bulkUpdateDto.settings.forEach((s) => barrarDaIa(s.key, (s as { category?: string }).category));
         return this.settingsService.bulkUpsert(bulkUpdateDto.settings);
     }
 
@@ -66,6 +83,7 @@ export class SettingsController {
     @Roles(UserRole.MASTER, UserRole.ADMIN)
     @Tabs('configuracoes')
     remove(@Param('key') key: string) {
+        barrarDaIa(key);
         return this.settingsService.delete(key);
     }
 

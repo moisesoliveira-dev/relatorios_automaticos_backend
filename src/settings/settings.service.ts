@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CryptoKeys, decryptStrict, deriveKeys, encryptV2 } from './settings-crypto';
@@ -90,7 +90,7 @@ export class SettingsService {
         const setting = await this.settingsRepository.findOne({ where: { key } });
 
         if (!setting) {
-            throw new Error('Setting not found');
+            throw new NotFoundException('Configuração não encontrada');
         }
 
         if (updateSettingDto.value !== undefined) {
