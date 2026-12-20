@@ -756,7 +756,8 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
     });
     // Avançou: as advertências de assunto fora ficam para trás (quem voltou ao trilho não é punido).
     if (r.state && r.state.nodeId !== antes) conv.offTopicCount = 0;
-    await this.apply(conv, r);
+    // Quem pediu para voltar quer rever a etapa, mesmo que a resposta já seja conhecida.
+    await this.apply(conv, r, input.kind !== 'voltar');
   }
 
   /** Mensagem fora do assunto: avisa, soma advertências e reapresenta a etapa. */
@@ -800,11 +801,12 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
   private async apply(
     conv: ChatbotConversation,
     result: FlowResult,
+    pular = true,
   ): Promise<void> {
     let r = result;
     const atendente = this.humanizer.atendenteAtivo;
     for (let guard = 0; guard < MAX_TOOL_CHAIN; guard++) {
-      if (atendente)
+      if (atendente && (pular || guard > 0))
         r = pularRespondidas(runtimeContent.published, r, {
           maxInvalid: this.appConfig.chatbot.maxInvalid,
         });

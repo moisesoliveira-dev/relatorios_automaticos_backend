@@ -75,6 +75,12 @@ describe('correções vistas nos testes com IA', () => {
     });
   });
 
+  it('voltar pula a etapa automática em vez de retornar ao mesmo lugar', () => {
+    const s = { ...estado(no('arquivos').id), historico: ['pasta'] };
+    const r = stepFlow(p, s, { kind: 'voltar' }, opts);
+    expect(r.state?.nodeId).not.toBe(no('arquivos').id);
+  });
+
   it('cortesia não conta como desvio', () => {
     const ctx = {
       node: null,

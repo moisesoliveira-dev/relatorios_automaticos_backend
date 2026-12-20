@@ -463,13 +463,19 @@ export function stepFlow(
 
   if (input.kind === 'recomecar') return leave(acc, 'menu', flow.id);
   if (input.kind === 'voltar') {
-    const prev = state.historico[state.historico.length - 1];
-    if (!prev) return leave(acc, 'menu', flow.id);
+    // Só volta para etapa que espera o cliente: uma automática (criar pasta) o traria de volta para cá.
+    let i = state.historico.length - 1;
+    while (i >= 0) {
+      const anterior = nodeById(flow, state.historico[i]);
+      if (anterior && isWaiting(anterior)) break;
+      i--;
+    }
+    if (i < 0) return leave(acc, 'menu', flow.id);
     return enter(
       p,
       flow,
-      { ...state, historico: state.historico.slice(0, -1) },
-      prev,
+      { ...state, historico: state.historico.slice(0, i) },
+      state.historico[i],
       acc,
     );
   }
