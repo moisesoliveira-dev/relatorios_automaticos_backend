@@ -300,6 +300,7 @@ export class ChatbotAdminService {
     c.step = 'HUMANO';
     c.emAtendimento = true;
     c.flow = null;
+    c.lastMessageAt = new Date();
     await this.repo.save(c);
     return this.summary(c);
   }

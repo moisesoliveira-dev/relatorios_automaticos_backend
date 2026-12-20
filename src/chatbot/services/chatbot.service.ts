@@ -84,8 +84,9 @@ const NON_FILE_MEDIA = new Set([
   'location',
   'sticker',
 ]);
-/** Assinatura de atendente humano no texto: "*Nome:*\n..." */
-const AGENT_SIGNATURE = /\*\s*[^*]+:\s*\*\s*\n/;
+/** Quanto o aviso de "uma pessoa assumiu" espera o bot terminar o que está fazendo. */
+const ESPERA_ASSUMIR_MS = 120_000;
+const ESPERA_REPETIR_MS = 5_000;
 const MAX_PROCESSED_IDS = 20;
 /** Mensagens da conversa que a atendente enxerga. */
 const MAX_HISTORY = 16;
@@ -153,6 +154,11 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
   private shuttingDown = false;
   private readonly errorCount = new Map<number, number>();
   private readonly allowedHosts: string[];
+
+  /** Clientes em que uma pessoa acabou de responder e o estado ainda não foi gravado. */
+  private readonly assumindo = new Set<number>();
+  /** Clientes que já receberam algo no lote em andamento. */
+  private readonly enviou = new Set<number>();
 
   constructor(
     private readonly appConfig: AppConfigService,
@@ -257,16 +263,21 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
         );
 
       if (msg.fromMe) {
-        // Só interessa saber se um humano assumiu a conversa.
-        if (AGENT_SIGNATURE.test(msg.body.trim())) {
-          void this.lock
-            .withLock(msg.contactId, () => this.markHumanActive(msg))
-            .catch((error) => this.onError(msg.contactId, error));
-        }
-        return this.ignorar(
-          'ignorado, mensagem enviada pelo atendente ou pelo próprio bot (fromMe)',
+        // O que saiu do nosso número e não foi o bot que enviou é de uma pessoa (com ou sem assinatura).
+        if (
+          (!msg.body.trim() && !msg.mediaPath) ||
+          this.messenger.eco.ehDoBot(msg.ticketId, msg.body)
+        )
+          return this.ignorar(
+            'ignorado, mensagem enviada pelo próprio bot (fromMe)',
+            this.final4(msg.numero),
+          );
+        this.ignorar(
+          'atendente respondeu, o bot fica em silêncio nesta conversa',
           this.final4(msg.numero),
         );
+        void this.assumir(msg);
+        return;
       }
       this.ignorar(
         'mensagem aceita, entrando na fila',
@@ -345,17 +356,51 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
           continue; // chegou mais coisa? relê e junta
         }
 
-        try {
-          await this.process(this.toBatch(rows));
-        } catch (error) {
-          await this.onError(contactId, error);
-        } finally {
-          await this.inbox.markProcessed(rows.map((r) => r.id));
+        if (!(await this.processarLote(contactId, this.toBatch(rows)))) {
+          // Continua na caixa de entrada: tenta de novo daqui a pouco.
+          this.schedule(contactId, ESPERA_REPETIR_MS);
+          break;
         }
+        await this.inbox.markProcessed(rows.map((r) => r.id));
       }
     } finally {
       this.activeDrains--;
       await release();
+    }
+  }
+
+  /**
+   * Processa um lote. false = falhou antes de o cliente receber qualquer coisa: o estado volta ao
+   * que era e o lote pode ser repetido. Na 2ª falha seguida, ou se algo já saiu (repetir duplicaria),
+   * o lote é dado como tratado.
+   */
+  private async processarLote(
+    contactId: number,
+    batch: Batch,
+  ): Promise<boolean> {
+    let antes: ChatbotConversation | null | undefined;
+    this.enviou.delete(contactId);
+    try {
+      const atual = await this.repo.findOne({ where: { contactId } });
+      antes = atual ? structuredClone(atual) : null;
+      await this.process(batch);
+      this.errorCount.delete(contactId);
+      return true;
+    } catch (error) {
+      const primeira = !this.errorCount.has(contactId);
+      await this.onError(contactId, error);
+      if (!primeira || this.enviou.has(contactId) || antes === undefined)
+        return true;
+      try {
+        if (antes) await this.repo.save(antes);
+        else await this.repo.delete({ contactId });
+        return false;
+      } catch (falha) {
+        this.logger.error(
+          `Não foi possível desfazer o estado do contato ${contactId}: ${(falha as Error).message}`,
+        );
+        return true;
+      }
     }
   }
 
@@ -415,6 +460,29 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
 
   // ───────────────────────── regras de conversa ─────────────────────────
 
+  /** Para o bot na hora (inclusive no meio de uma resposta) e grava o atendimento humano. */
+  private async assumir(msg: Inbound): Promise<void> {
+    this.assumindo.add(msg.contactId);
+    try {
+      const gravou = await this.lock.withLock(
+        msg.contactId,
+        () => this.markHumanActive(msg),
+        ESPERA_ASSUMIR_MS,
+      );
+      if (!gravou)
+        this.logger.error(
+          `Não foi possível marcar atendimento humano do contato ${msg.contactId}`,
+        );
+    } catch (error) {
+      // Sem onError: ele poderia encaminhar o ticket a outra pessoa.
+      this.logger.error(
+        `Falha ao marcar atendimento humano do contato ${msg.contactId}: ${(error as Error).message}`,
+      );
+    } finally {
+      this.assumindo.delete(msg.contactId);
+    }
+  }
+
   private async markHumanActive(msg: Inbound): Promise<void> {
     const conv =
       (await this.repo.findOne({ where: { contactId: msg.contactId } })) ??
@@ -466,13 +534,19 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
     replies: Reply[],
     flowId?: string,
   ): Promise<void> {
-    if (!replies.length) return;
+    if (!replies.length || this.assumindo.has(conv.contactId)) return;
     const bubbles = await this.humanizer.compose(
       this.composeCtx(conv),
       replies,
       flowId ?? conv.flow?.flowId,
     );
-    await this.messenger.sendTexts(conv.ticketId, bubbles);
+    let bolha = 0;
+    await this.messenger.sendTexts(conv.ticketId, bubbles, () => {
+      // Chamado antes de cada bolha: a partir da 2ª, o cliente já recebeu alguma coisa.
+      if (bolha++ > 0) this.enviou.add(conv.contactId);
+      return this.assumindo.has(conv.contactId);
+    });
+    this.enviou.add(conv.contactId);
     this.pushHistory(conv, { role: 'bot', text: clip(bubbles.join(' ')) });
   }
 
@@ -539,6 +613,7 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
 
   async process(batch: Batch): Promise<void> {
     const msg = batch.last;
+    if (this.assumindo.has(msg.contactId)) return;
     let conv = await this.repo.findOne({ where: { contactId: msg.contactId } });
     const now = new Date();
 
@@ -597,10 +672,12 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
       return this.restart(conv);
     }
 
-    // 3) Atendimento humano em andamento: bot em silêncio, salvo ociosidade longa
+    // 3) Uma pessoa assumiu: silêncio até um ticket novo ou a devolução pelo painel.
+    //    Só volta sozinho no mesmo ticket se configurarem um tempo (0 = nunca).
     if (conv.step === 'HUMANO') {
       const idleMs = now.getTime() - new Date(previousActivity).getTime();
-      if (idleMs > this.appConfig.chatbot.humanIdleMinutes * 60_000) {
+      const limite = this.appConfig.chatbot.humanIdleMinutes * 60_000;
+      if (limite > 0 && idleMs > limite) {
         conv.step = 'BOT';
         conv.emAtendimento = false;
         conv.finalizouTriagem = false;
@@ -736,6 +813,8 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
       if (atendente && !r.state && r.saiu === 'menu' && !r.effects.length)
         return this.restart(conv, r.replies);
       await this.send(conv, r.replies, r.flowId);
+      // Uma pessoa assumiu durante o envio: nada de ferramentas nem de encaminhamento.
+      if (this.assumindo.has(conv.contactId)) return;
 
       const tool = r.effects.find(
         (e): e is Extract<Effect, { type: 'ferramenta' }> =>
@@ -836,6 +915,7 @@ export class ChatbotService implements OnModuleInit, OnModuleDestroy {
     const result = await this.handoff.execute(conv, {
       ...input,
       rotulos: this.rotulosDoFluxo(input.flowId),
+      assumiu: () => this.assumindo.has(conv.contactId),
     });
     conv.step = 'HUMANO';
     conv.emAtendimento = true;

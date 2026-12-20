@@ -4,6 +4,7 @@
  * GOSAC, Drive, funil do CMSYS e rodízio. A OpenAI é um "modelo de mentira" por palavras-chave,
  * ou a OpenAI de verdade quando `build({ live: { apiKey } })`.
  */
+import { EcoRegistry } from '../../domain/eco';
 import { ChatbotService, Inbound } from '../../services/chatbot.service';
 import { ChatbotHandoffService } from '../../services/chatbot-handoff.service';
 import { AgentOrchestrator } from '../../agents/agent-orchestrator.service';
@@ -160,14 +161,20 @@ export function build(
     create: (x: any) => ({ aiCallsDay: 0, ...x }),
     save: async (c: any) => (convs.set(c.contactId, c), c),
     count: async () => convs.size,
-    delete: async () => ({ affected: 0 }),
+    delete: async (where: any) => ({
+      affected: convs.delete(where.contactId) ? 1 : 0,
+    }),
   };
 
   const sent: World['sent'] = [];
   const tickets: World['tickets'] = [];
+  const eco = new EcoRegistry();
   const messenger = {
-    sendTexts: async (ticketId: number, texts: string[]) =>
-      void sent.push({ ticketId, texts }),
+    eco,
+    sendTexts: async (ticketId: number, texts: string[]) => {
+      texts.forEach((t) => eco.registrar(ticketId, t));
+      sent.push({ ticketId, texts });
+    },
     updateTicket: async (ticketId: number, patch: any) =>
       void tickets.push({ ticketId, patch }),
     downloadMedia: async () => ({

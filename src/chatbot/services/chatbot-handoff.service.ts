@@ -25,6 +25,8 @@ export interface HandoffResult {
 }
 
 export interface HandoffInput {
+  /** Uma pessoa respondeu enquanto o encaminhamento acontecia. */
+  assumiu?: () => boolean;
   /** Devolver ao mesmo atendente que já atendeu este cliente (quando houver). */
   reutilizar?: boolean;
   /** O fluxo já enviou a própria mensagem de encaminhamento: não mandar a padrão. */
@@ -105,21 +107,24 @@ export class ChatbotHandoffService {
           [this.defaultReply(conv.nome)],
           input.flowId,
         );
-        await this.messenger.sendTexts(conv.ticketId, bubbles);
+        await this.messenger.sendTexts(conv.ticketId, bubbles, input.assumiu);
       } catch (error) {
         errors.push(`mensagem: ${(error as Error).message}`);
       }
     }
 
     // 3) Ticket vai para a fila humana ("pending")
-    try {
-      await this.messenger.updateTicket(conv.ticketId, {
-        userId,
-        queueId,
-        status: 'pending',
-      });
-    } catch (error) {
-      errors.push(`ticket: ${(error as Error).message}`);
+    //    Se uma pessoa respondeu nesse meio tempo, o ticket é dela: não reatribui.
+    if (!input.assumiu?.()) {
+      try {
+        await this.messenger.updateTicket(conv.ticketId, {
+          userId,
+          queueId,
+          status: 'pending',
+        });
+      } catch (error) {
+        errors.push(`ticket: ${(error as Error).message}`);
+      }
     }
 
     // 4) Funil comercial do CMSYS: falha aqui nunca impede a entrega

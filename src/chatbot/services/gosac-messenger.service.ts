@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
+import { EcoRegistry } from '../domain/eco';
 import { AppConfigService } from '../../infrastructure/config/app-config.service';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -11,6 +12,8 @@ export class GosacMessengerService {
   private readonly baseUrl: string;
   private readonly apiKey: string;
   private readonly appConfig: AppConfigService;
+  /** O que o bot enviou há pouco, para não confundir com mensagem da atendente. */
+  readonly eco = new EcoRegistry();
 
   constructor(appConfig: AppConfigService) {
     this.appConfig = appConfig;
@@ -58,6 +61,8 @@ export class GosacMessengerService {
   }
 
   async sendText(ticketId: number, body: string): Promise<void> {
+    // Antes do envio: o webhook de volta pode chegar antes da resposta do POST.
+    this.eco.registrar(ticketId, body);
     await this.withRetry(`sendText #${ticketId}`, () =>
       axios.post(
         `${this.baseUrl}/api/messages/${ticketId}`,
@@ -75,11 +80,16 @@ export class GosacMessengerService {
   }
 
   /** Envia vários textos em ordem, cada um depois de uma pausa natural. */
-  async sendTexts(ticketId: number, bodies: string[]): Promise<void> {
+  async sendTexts(
+    ticketId: number,
+    bodies: string[],
+    parar?: () => boolean,
+  ): Promise<void> {
     for (let i = 0; i < bodies.length; i++) {
       if (this.appConfig.chatbot.typingDelay)
         await sleep(this.typingMs(bodies[i]));
       else if (i > 0) await sleep(300);
+      if (parar?.()) return; // uma pessoa assumiu durante o "digitando"
       await this.sendText(ticketId, bodies[i]);
     }
   }

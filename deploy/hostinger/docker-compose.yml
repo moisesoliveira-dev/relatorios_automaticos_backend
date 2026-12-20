@@ -6,7 +6,7 @@
 # Sem a chave "name:": o gerenciador do Hostinger define o nome do projeto.
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USERNAME:-relatorios}

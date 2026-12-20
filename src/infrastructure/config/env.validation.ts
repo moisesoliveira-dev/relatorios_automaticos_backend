@@ -216,7 +216,7 @@ export function validateEnv(config: Record<string, unknown>): EnvConfig {
     CHATBOT_HUMAN_IDLE_MINUTES: readNumber(
       config,
       'CHATBOT_HUMAN_IDLE_MINUTES',
-      60,
+      0,
     ),
     CHATBOT_CRM_ENABLED: readString(config, 'CHATBOT_CRM_ENABLED') === 'true',
     CHATBOT_CRM_FLUXO: ['1', '2.1', '2.2'].includes(

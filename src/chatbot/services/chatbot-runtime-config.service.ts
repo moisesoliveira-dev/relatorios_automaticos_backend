@@ -201,13 +201,13 @@ export const CONFIG_FIELDS: ConfigField[] = [
   },
   {
     key: 'CHATBOT_HUMAN_IDLE_MINUTES',
-    label: 'Reiniciar depois de (min) sem atendente',
+    label: 'Bot volta no mesmo ticket após (min)',
     group: 'atendimento',
     type: 'number',
-    min: 5,
+    min: 0,
     max: 1440,
     description:
-      'Se o atendimento humano ficar parado por esse tempo, o bot retoma a conversa.',
+      '0 (recomendado): depois que uma pessoa assume, o bot só volta em um ticket novo ou pelo botão de devolver ao bot.',
   },
   {
     key: 'CHATBOT_FALLBACK_GOSAC_USER_ID',

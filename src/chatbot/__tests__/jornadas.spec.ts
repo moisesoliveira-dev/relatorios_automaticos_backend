@@ -305,14 +305,75 @@ describe('jornada: cliente que já foi atendido ou está com humano', () => {
     expect(await w.say(27, '1')).toEqual([]);
   });
 
-  it('mensagem do próprio bot/atendente sem assinatura e grupos são ignorados', async () => {
+  it('atendente responde SEM assinatura: o bot também fica quieto', async () => {
+    await w.say(29, 'oi');
+    w.svc.receive({
+      data: {
+        id: 'h2',
+        contactId: 29,
+        ticketId: 290,
+        body: 'Oi! Já vou te atender',
+        fromMe: true,
+        ticket: { contact: { number: '5592999999999' } },
+      },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(w.conv(29).step).toBe('HUMANO');
+    expect(await w.say(29, '1')).toEqual([]);
+  });
+
+  it('atendente responde enquanto o bot digita: o resto não é enviado', async () => {
+    const messenger = (w.svc as any).messenger;
+    const original = messenger.sendTexts;
+    let parado = false;
+    messenger.sendTexts = async (
+      _ticket: number,
+      _texts: string[],
+      parar: () => boolean,
+    ) => {
+      w.svc.receive({
+        data: {
+          id: 'h3',
+          contactId: 31,
+          ticketId: 310,
+          body: 'Deixa comigo',
+          fromMe: true,
+          ticket: { contact: { number: '5592999999999' } },
+        },
+      });
+      parado = parar();
+    };
+    await w.say(31, 'oi');
+    messenger.sendTexts = original;
+    await new Promise((r) => setTimeout(r, 20));
+    expect(parado).toBe(true);
+    expect(w.conv(31).step).toBe('HUMANO');
+  });
+
+  it('a mensagem do próprio bot que volta no webhook não silencia o bot', async () => {
+    const enviadas = await w.say(30, 'oi');
+    w.svc.receive({
+      data: {
+        id: 'e1',
+        contactId: 30,
+        ticketId: 300,
+        body: enviadas[0],
+        fromMe: true,
+        ticket: { contact: { number: '5592999999999' } },
+      },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(w.conv(30).step).toBe('BOT');
+  });
+
+  it('grupos e eventos sem conteúdo são ignorados', async () => {
     const antes = w.convs.size;
     w.svc.receive({
       data: {
         id: 'x',
         contactId: 40,
         ticketId: 400,
-        body: 'texto',
+        body: '',
         fromMe: true,
       },
     });
@@ -876,6 +937,60 @@ describe('jornada: casos de borda e cliente difícil', () => {
     await (w.svc as any).onError(102, erro);
     (w.svc as any).repo.save = real;
     expect(w.conv(102).step).toBe('HUMANO');
+  });
+
+  const lote = (c: number, body: string) =>
+    (w.svc as any).toBatch([
+      {
+        id: '1',
+        msg: {
+          messageId: `r${++seq}`,
+          contactId: c,
+          ticketId: c * 10,
+          body,
+          fromMe: false,
+          isGroup: false,
+          numero: '5592999999999',
+          ticketCreatedAt: new Date(),
+        },
+        receivedAt: new Date(),
+      },
+    ]);
+
+  it('envio falha: o estado volta, a repetição responde e, falhando de novo, vai para atendente', async () => {
+    await w.say(105, 'oi');
+    const messenger = (w.svc as any).messenger;
+    const original = messenger.sendTexts;
+    messenger.sendTexts = async () => {
+      throw new Error('GOSAC fora');
+    };
+    const antes = w.conv(105).flow.nodeId;
+    const mensagem = lote(105, '1');
+    expect(await (w.svc as any).processarLote(105, mensagem)).toBe(false);
+    expect(w.conv(105).flow.nodeId).toBe(antes);
+    messenger.sendTexts = original;
+    const enviadas = w.sent.length;
+    expect(await (w.svc as any).processarLote(105, mensagem)).toBe(true);
+    expect(w.sent.length).toBeGreaterThan(enviadas);
+
+    messenger.sendTexts = async () => {
+      throw new Error('GOSAC fora');
+    };
+    const outra = lote(105, 'Maria Souza');
+    expect(await (w.svc as any).processarLote(105, outra)).toBe(false);
+    expect(await (w.svc as any).processarLote(105, outra)).toBe(true);
+    messenger.sendTexts = original;
+    expect(w.conv(105).step).toBe('HUMANO');
+  });
+
+  it('com tempo 0, o bot não volta no mesmo ticket depois de um dia parado', async () => {
+    w.cfg.chatbot.humanIdleMinutes = 0;
+    await w.say(106, 'oi');
+    await w.say(106, 'atendente');
+    w.conv(106).step = 'HUMANO';
+    w.conv(106).lastMessageAt = new Date(Date.now() - 24 * 3600_000);
+    expect(await w.say(106, 'obrigado')).toEqual([]);
+    expect(w.conv(106).step).toBe('HUMANO');
   });
 
   it('vários textos na mesma rajada são juntados numa só mensagem', async () => {
